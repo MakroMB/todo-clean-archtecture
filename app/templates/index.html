@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>To-Do List · Clean Architecture</title>
+  <style>
+    :root {
+      --bg: #11131a;
+      --panel: #1b1e29;
+      --panel-2: #232735;
+      --border: #2e3344;
+      --text: #e7e9ef;
+      --muted: #8a90a2;
+      --accent: #6c8cff;
+      --green: #3ecf8e;
+      --red: #ff6b6b;
+      --yellow: #ffce5c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: grid; grid-template-columns: 280px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 20px; display: flex; flex-direction: column;
+    }
+    h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: .3px; }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 22px; }
+    .lists { list-style: none; padding: 0; margin: 0; flex: 1;
+             overflow-y: auto; }
+    .lists li {
+      padding: 10px 12px; border-radius: 8px; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 4px; font-size: 14px;
+    }
+    .lists li:hover { background: var(--panel-2); }
+    .lists li.active { background: var(--accent); color: #fff; }
+    .lists li .del { opacity: 0; color: var(--muted); font-size: 16px; }
+    .lists li:hover .del { opacity: 1; }
+    .lists li.active .del { color: #fff; }
+    main { padding: 28px 32px; overflow-y: auto; }
+    .row { display: flex; gap: 8px; }
+    input, select, textarea {
+      background: var(--panel-2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 9px 11px;
+      font-size: 14px; font-family: inherit; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent); color: #fff; border: none;
+      border-radius: 8px; padding: 9px 14px; cursor: pointer;
+      font-size: 14px; font-weight: 600;
+    }
+    button.ghost { background: var(--panel-2); color: var(--text);
+                   border: 1px solid var(--border); font-weight: 500; }
+    button:hover { filter: brightness(1.08); }
+    .add-list { margin-top: 14px; }
+    .add-list input { width: 100%; margin-bottom: 8px; }
+    .add-list button { width: 100%; }
+    .filters { display: flex; gap: 6px; margin: 18px 0; }
+    .filters button { background: var(--panel-2); color: var(--muted);
+                      border: 1px solid var(--border); font-weight: 500;
+                      padding: 6px 12px; }
+    .filters button.on { background: var(--accent); color: #fff;
+                         border-color: var(--accent); }
+    .task {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px; margin-bottom: 10px;
+      display: flex; align-items: flex-start; gap: 12px;
+    }
+    .task.done .title { text-decoration: line-through; color: var(--muted); }
+    .check {
+      width: 20px; height: 20px; border-radius: 50%; cursor: pointer;
+      border: 2px solid var(--muted); flex-shrink: 0; margin-top: 2px;
+    }
+    .task.done .check { background: var(--green); border-color: var(--green); }
+    .task-body { flex: 1; }
+    .title { font-size: 15px; font-weight: 600; }
+    .desc { color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .meta { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 20px;
+           background: var(--panel-2); color: var(--muted); }
+    .tag.high { color: var(--red); }
+    .tag.medium { color: var(--yellow); }
+    .tag.low { color: var(--green); }
+    .tag.overdue { color: var(--red); border: 1px solid var(--red); }
+    .task .remove { color: var(--muted); cursor: pointer; font-size: 18px;
+                    background: none; padding: 0 4px; }
+    .empty { color: var(--muted); text-align: center; margin-top: 60px; }
+    .new-task { background: var(--panel); border: 1px solid var(--border);
+                border-radius: 10px; padding: 16px; margin-bottom: 20px; }
+    .new-task .row { margin-bottom: 8px; }
+    .new-task input[name=title] { flex: 1; }
+    .err { color: var(--red); font-size: 13px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>✓ To-Do List</h1>
+    <div class="sub">Flask · Clean Architecture</div>
+    <ul class="lists" id="lists"></ul>
+    <div class="add-list">
+      <input id="newListName" placeholder="Nova lista (ex.: Trabalho)">
+      <button onclick="createList()">+ Criar lista</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div class="empty">Selecione ou crie uma lista para comecar.</div>
+  </main>
+
+  <script>
+    const api = (p, o) => fetch("/api" + p, o).then(async r => {
+      if (r.status === 204) return null;
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Erro");
+      return d;
+    });
+
+    let lists = [], current = null, filter = null;
+
+    async function loadLists() {
+      lists = await api("/lists");
+      const ul = document.getElementById("lists");
+      ul.innerHTML = "";
+      lists.forEach(l => {
+        const li = document.createElement("li");
+        li.className = current === l.id ? "active" : "";
+        li.innerHTML = `<span>${l.name}</span>` +
+          `<span class="del" title="Excluir">&times;</span>`;
+        li.querySelector("span").onclick = () => selectList(l.id);
+        li.querySelector(".del").onclick = (e) => {
+          e.stopPropagation(); deleteList(l.id);
+        };
+        ul.appendChild(li);
+      });
+    }
+
+    async function createList() {
+      const input = document.getElementById("newListName");
+      const name = input.value.trim();
+      if (!name) return;
+      try {
+        const l = await api("/lists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name })
+        });
+        input.value = "";
+        await loadLists();
+        selectList(l.id);
+      } catch (e) { alert(e.message); }
+    }
+
+    async function deleteList(id) {
+      if (!confirm("Excluir a lista e todas as suas tarefas?")) return;
+      await api("/lists/" + id, { method: "DELETE" });
+      if (current === id) current = null;
+      await loadLists();
+      current ? selectList(current) : renderEmpty();
+    }
+
+    function renderEmpty() {
+      document.getElementById("main").innerHTML =
+        '<div class="empty">Selecione ou crie uma lista.</div>';
+    }
+
+    async function selectList(id) {
+      current = id;
+      await loadLists();
+      await renderTasks();
+    }
+
+    async function renderTasks() {
+      const list = lists.find(l => l.id === current);
+      if (!list) return renderEmpty();
+      const q = filter ? "?status=" + filter : "";
+      const tasks = await api(`/lists/${current}/tasks${q}`);
+      const main = document.getElementById("main");
+      main.innerHTML = `
+        <h1 style="font-size:22px;margin:0 0 18px">${list.name}</h1>
+        <div class="new-task">
+          <div class="row">
+            <input name="title" id="tTitle" placeholder="O que precisa ser feito?">
+            <select id="tPriority">
+              <option value="low">Baixa</option>
+              <option value="medium" selected>Media</option>
+              <option value="high">Alta</option>
+            </select>
+            <input type="date" id="tDue">
+            <button onclick="addTask()">Adicionar</button>
+          </div>
+          <div id="taskErr" class="err"></div>
+        </div>
+        <div class="filters">
+          ${filterBtn(null, "Todas")}
+          ${filterBtn("pending", "Pendentes")}
+          ${filterBtn("done", "Concluidas")}
+        </div>
+        <div id="taskList"></div>`;
+      const box = document.getElementById("taskList");
+      if (!tasks.length) {
+        box.innerHTML = '<div class="empty">Nenhuma tarefa aqui.</div>';
+        return;
+      }
+      tasks.forEach(t => box.appendChild(taskEl(t)));
+    }
+
+    function filterBtn(val, label) {
+      const on = filter === val ? "on" : "";
+      return `<button class="${on}" onclick="setFilter(${
+        val === null ? "null" : `'${val}'`})">${label}</button>`;
+    }
+
+    function setFilter(v) { filter = v; renderTasks(); }
+
+    function taskEl(t) {
+      const div = document.createElement("div");
+      div.className = "task" + (t.status === "done" ? " done" : "");
+      const due = t.due_date
+        ? `<span class="tag ${t.is_overdue ? "overdue" : ""}">📅 ${t.due_date}</span>`
+        : "";
+      div.innerHTML = `
+        <div class="check"></div>
+        <div class="task-body">
+          <div class="title">${t.title}</div>
+          ${t.description ? `<div class="desc">${t.description}</div>` : ""}
+          <div class="meta">
+            <span class="tag ${t.priority}">${t.priority}</span>${due}
+          </div>
+        </div>
+        <button class="remove" title="Excluir">🗑</button>`;
+      div.querySelector(".check").onclick = () => complete(t);
+      div.querySelector(".remove").onclick = () => removeTask(t.id);
+      return div;
+    }
+
+    async function addTask() {
+      const title = document.getElementById("tTitle").value;
+      const priority = document.getElementById("tPriority").value;
+      const due_date = document.getElementById("tDue").value || null;
+      const err = document.getElementById("taskErr");
+      err.textContent = "";
+      try {
+        await api(`/lists/${current}/tasks`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, priority, due_date })
+        });
+        renderTasks();
+      } catch (e) { err.textContent = e.message; }
+    }
+
+    async function complete(t) {
+      if (t.status === "done") return;
+      await api(`/tasks/${t.id}/complete`, { method: "PATCH" });
+      renderTasks();
+    }
+
+    async function removeTask(id) {
+      await api("/tasks/" + id, { method: "DELETE" });
+      renderTasks();
+    }
+
+    loadLists();
+  </script>
+</body>
+</html>
